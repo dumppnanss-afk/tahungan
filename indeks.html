@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        :root { --primary: #2e7d32; --secondary: #f1f8e9; --accent: #ffc107; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f4f4; margin: 0; padding: 15px; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .hidden { display: none; }
+        .btn { background: var(--primary); color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; width: 100%; font-weight: bold; }
+        .btn-tarik { background: #d32f2f; margin-top: 5px; }
+        input, select { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ddd; border-radius: 5px; box-sizing: border-box; }
+        .progress-container { background: #eee; border-radius: 10px; height: 20px; margin: 10px 0; }
+        .progress-bar { background: var(--primary); height: 100%; border-radius: 10px; transition: width 0.5s; text-align: center; color: white; font-size: 12px; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { border-bottom: 1px solid #ddd; padding: 10px; text-align: left; }
+        .green { color: var(--primary); font-weight: bold; }
+        .red { color: #d32f2f; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="loginSection" class="card">
+        <h2 style="color: var(--primary)">🌙 Tabungan Hari Raya</h2>
+        <input type="text" id="userName" placeholder="Masukkan Nama Anda...">
+        <button class="btn" onclick="login()">Masuk / Daftar</button>
+    </div>
+
+    <div id="mainSection" class="hidden">
+        <div class="card" style="background: var(--primary); color: white;">
+            <h3>Halo, <span id="displayName">User</span>!</h3>
+            <p>Total Saldo: <h2 id="displaySaldo">Rp 0</h2></p>
+            <p>Target: Rp <span id="displayTarget">0</span></p>
+            <div class="progress-container">
+                <div id="progressBar" class="progress-bar" style="width: 0%">0%</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h4>Tambah Transaksi</h4>
+            <input type="number" id="amount" placeholder="Nominal (Rp)">
+            <input type="text" id="note" placeholder="Keterangan (Contoh: Sisa Jajan)">
+            <select id="type">
+                <option value="Setor">Setoran (Masuk)</option>
+                <option value="Tarik">Penarikan (Keluar)</option>
+            </select>
+            <button class="btn" onclick="submitTransaksi()">Simpan Transaksi</button>
+        </div>
+
+        <div class="card">
+            <h4>Riwayat Transaksi</h4>
+            <button class="btn" style="background:#555; margin-bottom:10px" onclick="exportCSV()">Unduh CSV</button>
+            <div style="overflow-x:auto;">
+                <table id="historyTable">
+                    <thead><tr><th>Tgl</th><th>Ket</th><th>Nominal</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+        <button class="btn btn-tarik" onclick="logout()">Keluar</button>
+    </div>
+
+    <script>
+        const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwmepddU-H2aN0xoNs8kPgCNeZp_grBtAlkyyQfebR0xSiNute9MuhAbmuUQIDxLJx4Dg/exec"; 
+        let currentUser = null;
+
+        async function login() {
+            const nama = document.getElementById('userName').value;
+            if(!nama) return alert("Nama tidak boleh kosong!");
+            
+            toggleLoading(true);
+            const res = await fetch(WEB_APP_URL, {
+                method: "POST",
+                body: JSON.stringify({ action: "login", nama: nama })
+            });
+            currentUser = await res.json();
+            showDashboard();
+            toggleLoading(false);
+        }
+
+        function showDashboard() {
+            document.getElementById('loginSection').classList.add('hidden');
+            document.getElementById('mainSection').classList.remove('hidden');
+            updateUI();
+            loadHistory();
+        }
+
+        function updateUI() {
+            document.getElementById('displayName').innerText = currentUser.nama;
+            document.getElementById('displaySaldo').innerText = "Rp " + Number(currentUser.saldo).toLocaleString();
+            document.getElementById('displayTarget').innerText = Number(currentUser.target).toLocaleString();
+            
+            const percent = Math.min((currentUser.saldo / currentUser.target) * 100, 100).toFixed(1);
+            document.getElementById('progressBar').style.width = percent + "%";
+            document.getElementById('progressBar').innerText = percent + "%";
+        }
+
+        async function submitTransaksi() {
+            const nominal = document.getElementById('amount').value;
+            const ket = document.getElementById('note').value;
+            const jenis = document.getElementById('type').value;
+            
+            if(!nominal || !ket) return alert("Isi data dengan lengkap!");
+
+            toggleLoading(true);
+            await fetch(WEB_APP_URL, {
+                method: "POST",
+                body: JSON.stringify({
+                    action: "tambahTransaksi",
+                    userId: currentUser.id,
+                    nominal: nominal,
+                    jenis: jenis,
+                    keterangan: ket,
+                    tanggal: new Date().toLocaleDateString()
+                })
+            });
+
+            // Update local saldo
+            currentUser.saldo = (jenis === "Setor") ? Number(currentUser.saldo) + Number(nominal) : Number(currentUser.saldo) - Number(nominal);
+            updateUI();
+            loadHistory();
+            document.getElementById('amount').value = "";
+            document.getElementById('note').value = "";
+            toggleLoading(false);
+        }
+
+        async function loadHistory() {
+            const res = await fetch(WEB_APP_URL, {
+                method: "POST",
+                body: JSON.stringify({ action: "ambilRiwayat", userId: currentUser.id })
+            });
+            const data = await res.json();
+            const tbody = document.querySelector("#historyTable tbody");
+            tbody.innerHTML = "";
+            data.forEach(row => {
+                if(row[0] === "ID User") return;
+                const tr = `<tr>
+                    <td>${row[1]}</td>
+                    <td>${row[4]}</td>
+                    <td class="${row[3] === 'Setor' ? 'green' : 'red'}">${row[3] === 'Setor' ? '+' : '-'}${Number(row[2]).toLocaleString()}</td>
+                </tr>`;
+                tbody.innerHTML += tr;
+            });
+        }
+
+        function exportCSV() {
+            let csv = "Tanggal,Keterangan,Jenis,Nominal\n";
+            const rows = document.querySelectorAll("#historyTable tr");
+            for (let i = 1; i < rows.length; i++) {
+                const cols = rows[i].querySelectorAll("td");
+                csv += `${cols[0].innerText},${cols[1].innerText},${cols[2].innerText}\n`;
+            }
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.setAttribute('href', url);
+            a.setAttribute('download', `tabungan_${currentUser.nama}.csv`);
+            a.click();
+        }
+
+        function toggleLoading(isLoading) {
+            document.body.style.opacity = isLoading ? "0.5" : "1";
+            document.body.style.pointerEvents = isLoading ? "none" : "auto";
+        }
+
+        function logout() { location.reload(); }
+    </script>
+</body>
+</html>
